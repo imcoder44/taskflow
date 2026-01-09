@@ -2,7 +2,15 @@
 
 A scalable REST API with JWT authentication and role-based access control, built with Spring Boot and React.
 
-## 🚀 Features
+## � Screenshots
+
+### Dashboard - Task Management
+![Dashboard](screenshots/dashboard.png)
+
+### Swagger API Documentation
+![Swagger UI](screenshots/swagger.png)
+
+## �🚀 Features
 
 ### Backend
 - **User Authentication**: Registration & login with bcrypt password hashing
