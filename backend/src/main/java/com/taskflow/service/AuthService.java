@@ -1,12 +1,18 @@
 package com.taskflow.service;
 
 import com.taskflow.dto.request.LoginRequest;
+import com.taskflow.dto.request.PasswordResetConfirmRequest;
+import com.taskflow.dto.request.PasswordResetRequest;
 import com.taskflow.dto.request.RegisterRequest;
 import com.taskflow.dto.response.AuthResponse;
+import com.taskflow.entity.EmailVerificationToken;
+import com.taskflow.entity.PasswordResetToken;
 import com.taskflow.entity.Role;
 import com.taskflow.entity.RoleName;
 import com.taskflow.entity.User;
 import com.taskflow.exception.BadRequestException;
+import com.taskflow.repository.EmailVerificationTokenRepository;
+import com.taskflow.repository.PasswordResetTokenRepository;
 import com.taskflow.repository.RoleRepository;
 import com.taskflow.repository.UserRepository;
 import com.taskflow.security.CustomUserDetails;
@@ -22,9 +28,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -35,6 +43,8 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final EmailVerificationTokenRepository emailVerificationTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider tokenProvider;
@@ -98,6 +108,126 @@ public class AuthService {
         logger.info("User logged in: {}", user.getUsername());
 
         return buildAuthResponse(user, accessToken, refreshToken);
+    }
+
+    @Transactional
+    public AuthResponse refreshToken(String refreshToken) {
+        if (!tokenProvider.validateToken(refreshToken)) {
+            throw new BadRequestException("Invalid or expired refresh token");
+        }
+
+        String username = tokenProvider.getUsernameFromToken(refreshToken);
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new BadRequestException("User not found"));
+
+        if (!user.getIsActive()) {
+            throw new BadRequestException("User account is disabled");
+        }
+
+        String newAccessToken = tokenProvider.generateToken(username);
+        String newRefreshToken = tokenProvider.generateRefreshToken(username);
+
+        logger.info("Token refreshed for user: {}", username);
+
+        return buildAuthResponse(user, newAccessToken, newRefreshToken);
+    }
+
+    @Transactional
+    public String requestPasswordReset(PasswordResetRequest request) {
+        User user = userRepository.findByEmail(request.getEmail())
+                .orElseThrow(() -> new BadRequestException("No account found with this email"));
+
+        // Delete any existing reset tokens for this user
+        passwordResetTokenRepository.deleteAllByUser(user);
+
+        // Generate new reset token
+        String token = UUID.randomUUID().toString();
+        PasswordResetToken resetToken = PasswordResetToken.builder()
+                .token(token)
+                .user(user)
+                .expiryDate(LocalDateTime.now().plusHours(1)) // Token valid for 1 hour
+                .build();
+
+        passwordResetTokenRepository.save(resetToken);
+
+        logger.info("Password reset requested for: {}", user.getEmail());
+
+        // In production, send email with reset link
+        // For now, return the token directly (development mode)
+        return token;
+    }
+
+    @Transactional
+    public void confirmPasswordReset(PasswordResetConfirmRequest request) {
+        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
+            throw new BadRequestException("Passwords do not match");
+        }
+
+        PasswordResetToken resetToken = passwordResetTokenRepository
+                .findByTokenAndIsUsedFalse(request.getToken())
+                .orElseThrow(() -> new BadRequestException("Invalid or expired reset token"));
+
+        if (resetToken.isExpired()) {
+            throw new BadRequestException("Reset token has expired");
+        }
+
+        User user = resetToken.getUser();
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+
+        resetToken.setIsUsed(true);
+        passwordResetTokenRepository.save(resetToken);
+
+        logger.info("Password reset completed for: {}", user.getEmail());
+    }
+
+    @Transactional
+    public String sendEmailVerification(String username) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new BadRequestException("User not found"));
+
+        if (user.getEmailVerified()) {
+            throw new BadRequestException("Email is already verified");
+        }
+
+        // Delete any existing verification tokens
+        emailVerificationTokenRepository.deleteAllByUser(user);
+
+        // Generate new verification token
+        String token = UUID.randomUUID().toString();
+        EmailVerificationToken verificationToken = EmailVerificationToken.builder()
+                .token(token)
+                .user(user)
+                .expiryDate(LocalDateTime.now().plusHours(24)) // Token valid for 24 hours
+                .build();
+
+        emailVerificationTokenRepository.save(verificationToken);
+
+        logger.info("Email verification sent for: {}", user.getEmail());
+
+        // In production, send email with verification link
+        // For now, return the token directly (development mode)
+        return token;
+    }
+
+    @Transactional
+    public void verifyEmail(String token) {
+        EmailVerificationToken verificationToken = emailVerificationTokenRepository
+                .findByTokenAndIsUsedFalse(token)
+                .orElseThrow(() -> new BadRequestException("Invalid or expired verification token"));
+
+        if (verificationToken.isExpired()) {
+            throw new BadRequestException("Verification token has expired");
+        }
+
+        User user = verificationToken.getUser();
+        user.setEmailVerified(true);
+        userRepository.save(user);
+
+        verificationToken.setIsUsed(true);
+        emailVerificationTokenRepository.save(verificationToken);
+
+        logger.info("Email verified for: {}", user.getEmail());
     }
 
     private AuthResponse buildAuthResponse(User user, String accessToken, String refreshToken) {

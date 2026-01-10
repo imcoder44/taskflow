@@ -107,6 +107,11 @@ Access interactive API documentation at:
 |--------|----------|-------------|
 | POST | `/register` | Register a new user |
 | POST | `/login` | Login and get JWT tokens |
+| POST | `/refresh` | Refresh access token using refresh token |
+| POST | `/password-reset/request` | Request password reset (sends token) |
+| POST | `/password-reset/confirm` | Confirm password reset with new password |
+| POST | `/email/send-verification` | Send email verification link (requires auth) |
+| POST | `/email/verify` | Verify email with token |
 
 #### Tasks (`/api/v1/tasks`)
 | Method | Endpoint | Description |
@@ -133,9 +138,12 @@ Access interactive API documentation at:
 2. **JWT Tokens**: 
    - Access token: 24 hours expiry
    - Refresh token: 7 days expiry
-3. **Input Sanitization**: All inputs validated before processing
-4. **Role-Based Access**: Endpoints protected based on user roles
-5. **CORS Configuration**: Configurable allowed origins
+   - Token refresh endpoint for seamless session management
+3. **Password Reset**: Token-based password reset flow
+4. **Email Verification**: Token-based email verification
+5. **Input Sanitization**: All inputs validated before processing
+6. **Role-Based Access**: Endpoints protected based on user roles
+7. **CORS Configuration**: Configurable allowed origins
 
 ## 📁 Project Structure
 
@@ -170,15 +178,28 @@ taskflow/
 
 ## 🧪 Testing
 
+The project includes comprehensive unit and integration tests.
+
 ```bash
-# Run backend tests
+# Run all backend tests
 cd backend
 mvn test
+
+# Run specific test class
+mvn test -Dtest=AuthServiceTest
+
+# Run with coverage report
+mvn test jacoco:report
 
 # Run frontend tests
 cd frontend
 npm test
 ```
+
+### Test Coverage
+- **Unit Tests**: AuthService, TaskService tests
+- **Controller Tests**: AuthController, TaskController tests  
+- **Integration Tests**: Complete user flow testing
 
 ## 📝 Environment Variables
 
